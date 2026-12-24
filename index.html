@@ -722,7 +722,7 @@ function thieuBatBuoc(d) {
     else if (tl === "Có") {
       const l = ds(d[loai]);
       if (!l.length) thieu.push(`Điều trị — «${nhan}» Chọn Có nhưng chưa chọn loại`);
-      else if (l.includes("Khác") && !String(d[khac] || "").trim()) thieu.push(`Điều trị — «${nhan}» Chọn Khác nhưng chưa ghi rõ`);
+      else if (l.includes("Khác") && !String(d[khac] || "").trim() && !String((d[co.slice(0, -2) + "Lieu"] || {})["Khác"] || "").trim()) thieu.push(`Điều trị — «${nhan}» Chọn Khác nhưng chưa ghi rõ`);
     }
   });
   if (!isFilled(d.anh)) thieu.push("Hình ảnh — Chưa có ảnh nào");
