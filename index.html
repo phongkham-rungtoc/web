@@ -8,6 +8,8 @@
      Dòng này BẮT BUỘC phải nằm TRƯỚC khối mã ứng dụng ở cuối trang, nếu không phần mềm
      sẽ đi tìm máy chủ ở localhost và báo "Không kết nối được tới backend". -->
 <script>window.AA_API_BASE = "https://pkrt-dltw.onrender.com";</script>
+<!--<script>window.AA_API_BASE = "http://localhost:8000";</script>-->
+
 <script>/* react */
 /**
  * @license React
@@ -459,7 +461,7 @@ function todayISO() {
 const API_BASE = window.AA_API_BASE || "http://localhost:8000";
 // Số bản của GIAO DIỆN. Phải khớp với PHIEN_BAN trong backend/main.py. Máy chủ cũ hơn con số
 // này thì giao diện hiện cảnh báo, vì tính năng mới sẽ im lặng không chạy.
-const BAN_GIAO_DIEN = 29;
+const BAN_GIAO_DIEN = 30;
 async function apiFetch(path, options = {}, token) {
   const headers = {
     ...(options.headers || {})
@@ -708,6 +710,76 @@ function sectionFilled(data, keys, name) {
 function allSectionsFilled(data, sectionMap) {
   return Object.keys(sectionMap).every(name => sectionFilled(data, sectionMap[name], name));
 }
+
+// BẮT BUỘC KHI LƯU — phải khớp tuyệt đối với kiem_tra_bat_buoc() bên backend
+const NHOM_DIEU_TRI = [["Thuốc uống", "thuocUongCo", "thuocUongLoai", "thuocUongKhac"], ["Thuốc bôi/xịt", "thuocBoiCo", "thuocBoiLoai", "thuocBoiKhac"], ["Thủ thuật", "thuThuatCo", "thuThuatLoai", "thuThuatKhac"]];
+function thieuBatBuoc(d) {
+  const thieu = [];
+  const ds = v => Array.isArray(v) ? v.filter(Boolean) : v ? [String(v)] : [];
+  NHOM_DIEU_TRI.forEach(([nhan, co, loai, khac]) => {
+    const tl = d[co];
+    if (tl !== "Có" && tl !== "Không") thieu.push(`Điều trị — Chưa trả lời mục «${nhan}» (Có/Không)`);
+    else if (tl === "Có") {
+      const l = ds(d[loai]);
+      if (!l.length) thieu.push(`Điều trị — «${nhan}» Chọn Có nhưng chưa chọn loại`);
+      else if (l.includes("Khác") && !String(d[khac] || "").trim()) thieu.push(`Điều trị — «${nhan}» Chọn Khác nhưng chưa ghi rõ`);
+    }
+  });
+  if (!isFilled(d.anh)) thieu.push("Hình ảnh — Chưa có ảnh nào");
+  return thieu;
+}
+
+function hienHopThieu(thieu) {
+  if (document.getElementById("hop-thieu-bb")) return;
+  const nhom = {};
+  thieu.forEach(t => {
+    const [m, ...r] = t.split(" — ");
+    (nhom[m] = nhom[m] || []).push(r.join(" — ") || t);
+  });
+  const el = (tag, style, text) => {
+    const e = document.createElement(tag);
+    if (style) Object.assign(e.style, style);
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const lop = el("div", { position: "fixed", inset: "0", background: "rgba(15,23,42,.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: "99999", padding: "16px" });
+  lop.id = "hop-thieu-bb";
+  const the = el("div", { background: "#fff", borderRadius: "14px", width: "100%", maxWidth: "440px", boxShadow: "0 20px 50px rgba(0,0,0,.3)", overflow: "hidden" });
+
+  const dau = el("div", { display: "flex", alignItems: "center", gap: "12px", padding: "18px 20px", background: "#fef2f2", borderBottom: "1px solid #fecaca" });
+  dau.appendChild(el("div", { width: "36px", height: "36px", borderRadius: "50%", background: "#dc2626", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "700", fontSize: "20px", flexShrink: "0" }, "!"));
+  const td = el("div");
+  td.appendChild(el("div", { fontSize: "16px", fontWeight: "600", color: "#991b1b" }, "Chưa thể lưu bệnh án"));
+  td.appendChild(el("div", { fontSize: "13px", color: "#b91c1c", marginTop: "2px" }, "Cần hoàn thiện các mục bắt buộc bên dưới"));
+  dau.appendChild(td);
+
+  const than = el("div", { padding: "16px 20px 4px", maxHeight: "50vh", overflowY: "auto" });
+  Object.keys(nhom).forEach(m => {
+    than.appendChild(el("div", { fontSize: "12px", fontWeight: "600", color: "#475569", textTransform: "uppercase", letterSpacing: ".04em", margin: "4px 0 6px" }, m));
+    nhom[m].forEach(d => {
+      const hang = el("div", { display: "flex", gap: "8px", fontSize: "14px", color: "#1e293b", padding: "7px 10px", background: "#f8fafc", borderRadius: "8px", marginBottom: "6px" });
+      hang.appendChild(el("span", { color: "#dc2626", fontWeight: "700" }, "•"));
+      hang.appendChild(el("span", null, d));
+      than.appendChild(hang);
+    });
+  });
+
+  const chan = el("div", { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "12px", padding: "10px 20px 18px" });
+  const nut = el("button", { padding: "8px 18px", background: "#0f766e", color: "#fff", border: "0", borderRadius: "8px", fontSize: "14px", fontWeight: "600", cursor: "pointer", flexShrink: "0" }, "Đã hiểu");
+  chan.appendChild(nut);
+
+  function dongHop() { document.removeEventListener("keydown", phim); lop.remove(); }
+  function phim(e) { if (e.key === "Escape") dongHop(); }
+  nut.onclick = dongHop;
+  lop.onclick = e => { if (e.target === lop) dongHop(); };
+  document.addEventListener("keydown", phim);
+
+  the.appendChild(dau); the.appendChild(than); the.appendChild(chan);
+  lop.appendChild(the);
+  document.body.appendChild(lop);
+  nut.focus();
+}
+
 // Nhãn tiếng Việt của các ô bắt buộc, để báo đúng tên ô còn thiếu thay vì chỉ tên mục.
 const FIELD_LABELS = {
   sotStatus: "Sốt",
@@ -773,7 +845,7 @@ function fieldLabel(path) {
 }
 
 // Bảng nhắc còn thiếu gì: mục bắt buộc thì chỉ đích danh từng ô, mục thường chỉ nêu tên mục.
-function MissingSummary({
+function MissingSummaryCu({
   data,
   sectionMap
 }) {
@@ -798,6 +870,13 @@ function MissingSummary({
   }, "Mục bắt buộc điền đủ — còn trống ", thieuO.length, " ô: ", /*#__PURE__*/React.createElement("b", null, thieuO.join(" · "))), /*#__PURE__*/React.createElement("div", {
     className: "mt-1 text-amber-600"
   }, "Trạng thái sẽ hiện \"Chưa điền\" cho tới khi đủ."));
+}
+
+function MissingSummary(props) {
+  const bb = thieuBatBuoc(props.data);
+  return React.createElement(React.Fragment, null, bb.length > 0 && React.createElement("div", {
+    style: { color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 6, padding: "8px 12px", marginTop: 16, fontSize: 12 }
+  }, React.createElement("b", null, "Chưa thể lưu — còn thiếu: "), bb.join(" · ")), React.createElement(MissingSummaryCu, props));
 }
 
 // ---------- điểm LPPAI (rụng tóc sẹo) và MGH-HPS (tật nhổ tóc) — khớp đúng backend ----------
@@ -2431,20 +2510,34 @@ function ThongTinNhanh({
     className: "text-xs text-gray-500"
   }, " · ", phan.join(" · "));
 }
-function StatusBadge({
-  done
-}) {
+
+// function StatusBadge({
+//   done
+// }) {
+//   return done ?
+//   /*#__PURE__*/
+//   /*#__PURE__*/
+//   React.createElement("span", {
+//     className: "px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 text-xs"
+//   }, "Đã điền") :
+//   /*#__PURE__*/
+//   /*#__PURE__*/
+//   React.createElement("span", {
+//     className: "px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-xs"
+//   }, "Chưa điền");
+// }
+
+function StatusBadge({ done, data }) {
+  // thieuBB do máy chủ tính sẵn (danh sách); nếu không có thì tự tính từ dữ liệu đầy đủ (màn xem bệnh án)
+  const thieu = !!data && (data.thieuBB !== undefined ? !!data.thieuBB : thieuBatBuoc(data).length > 0);
+  if (thieu) return React.createElement("span", {
+    className: "px-2 py-0.5 rounded-full text-xs",
+    style: { background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca" },
+    title: "Thiếu mục Điều trị hoặc Hình ảnh"
+  }, done ? "Thiếu điều trị/ảnh" : "Chưa điền");
   return done ?
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("span", {
-    className: "px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 text-xs"
-  }, "Đã điền") :
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("span", {
-    className: "px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-xs"
-  }, "Chưa điền");
+    React.createElement("span", { className: "px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 text-xs" }, "Đã điền") :
+    React.createElement("span", { className: "px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-xs" }, "Chưa điền");
 }
 
 // ---------- danh sách xét nghiệm dùng cho bộ lọc "Xét nghiệm có" ----------
@@ -9623,6 +9716,7 @@ function App() {
   const [editIdx, setEditIdx] = useState(null);
   const [today, setToday] = useState([]);
   const [gpbWaitlist, setGpbWaitlist] = useState([]);
+  const [thieuList, setThieuList] = useState([]);
   const [searchFilters, setSearchFilters] = useState({
     tenBN: "",
     tuNgay: "",
@@ -9648,6 +9742,7 @@ function App() {
     if (user) {
       loadToday();
       loadGpbWaitlist();
+      loadThieuList();
     }
   }, [user]);
   async function login(username, password) {
@@ -9837,7 +9932,8 @@ function App() {
         gpbCo: r.gpb_co,
         gpbNgayThucHien: r.gpb_ngay_thuc_hien,
         gpbKetQua: r.gpb_ket_qua,
-        hasAnh: r.has_anh
+        hasAnh: r.has_anh,
+        thieuBB: !!r.thieu_bat_buoc
       }
     }));
     setToday(out);
@@ -9864,6 +9960,18 @@ function App() {
       }))
     });
   }
+
+  async function loadThieuList() {
+    try {
+      const res = await api("/cases/thieu-bat-buoc");
+      setThieuList(res.map(r => ({
+        loai: r.loai, maBN: r.ma_bn, hoTen: r.ho_ten, deTaiAi: !!r.de_tai_ai,
+        maLuuTru: r.ma_luu_tru, benh: r.benh, dongMac: r.dong_mac, luuY: r.luu_y,
+        ngayKham: r.ngay_kham, followupId: r.followup_id, soMuc: r.so_muc_thieu
+      })));
+    } catch (e) { /* bảng phụ, lỗi thì bỏ qua để không ảnh hưởng trang chính */ }
+  }
+
   async function loadGpbWaitlist() {
     const res = await api("/gpb/waitlist");
     setGpbWaitlist(res.map(r => ({
@@ -9910,7 +10018,8 @@ function App() {
         gpbCo: r.gpb_co,
         gpbNgayThucHien: r.gpb_ngay_thuc_hien,
         gpbKetQua: r.gpb_ket_qua,
-        hasAnh: r.has_anh
+        hasAnh: r.has_anh,
+        thieuBB: !!r.thieu_bat_buoc
       }
     })));
   }
@@ -10069,6 +10178,11 @@ function App() {
     });
   }
   async function saveNewCase(data) {
+      const thieu = thieuBatBuoc(data);
+      if (thieu.length) {
+        hienHopThieu(thieu);
+        return false;
+      }
     return thuChay("lưu bệnh án", async () => {
       await api(`/cases/${encodeURIComponent(patient.maBN)}/${currentDisease}`, {
         method: "PUT",
@@ -10081,6 +10195,7 @@ function App() {
       setView("timeline");
       loadToday();
       loadGpbWaitlist();
+      loadThieuList();
     });
   }
   async function createFollowup() {
@@ -10097,6 +10212,11 @@ function App() {
     });
   }
   async function saveFollowUp(data) {
+      const thieu = thieuBatBuoc(data);
+      if (thieu.length) {
+        hienHopThieu(thieu);
+        return false;
+      }
     return thuChay("lưu lần tái khám", async () => {
       const fid = aaCase.taiKhams[editIdx].id;
       await api(`/cases/${encodeURIComponent(patient.maBN)}/${currentDisease}/followups/${fid}`, {
@@ -10111,6 +10231,7 @@ function App() {
       setView("timeline");
       loadToday();
       loadGpbWaitlist();
+      loadThieuList();
     });
   }
   async function deletePatientRecord(maBN) {
@@ -10802,6 +10923,7 @@ function App() {
     onClick: () => {
       loadToday();
       loadGpbWaitlist();
+      loadThieuList();
     }
   }, "↻ Làm mới")), today.length > 0 &&
   /*#__PURE__*/
@@ -10840,9 +10962,14 @@ function App() {
   }), /*#__PURE__*/React.createElement(GpbBadge, {
     data: r.record
   }), /*#__PURE__*/React.createElement(StatusBadge, {
-    done: r.daDienDuLieu
+    done: r.daDienDuLieu,
+    data: r.record
   }))))))), /*#__PURE__*/React.createElement("div", {
-    className: "bg-white border border-gray-200 rounded-lg p-5 order-4 lg:order-none lg:col-start-3 lg:row-start-1 lg:row-span-2"
+    // className: "bg-white border border-gray-200 rounded-lg p-5 order-4 lg:order-none lg:col-start-3 lg:row-start-1 lg:row-span-2"
+    className: "order-4 lg:order-none lg:col-start-3 lg:row-start-1 lg:row-span-2",
+    style: { display: "flex", flexDirection: "column", gap: "16px" }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bg-white border border-gray-200 rounded-lg p-5"
   }, /*#__PURE__*/React.createElement("div", {
     className: "font-medium mb-2"
   }, "Chờ giải phẫu bệnh"), gpbWaitlist.length === 0 ?
@@ -10876,7 +11003,43 @@ function App() {
     className: "px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs whitespace-nowrap"
   }, r.days, " ngày")), /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-gray-400"
-  }, r.loai, " · ", r.maLuuTru))))), /*#__PURE__*/React.createElement("div", {
+  }, r.loai, " · ", r.maLuuTru))))),
+  React.createElement("div", {
+    // className: "bg-white border border-gray-200 rounded-lg p-5 order-6 lg:order-none lg:col-start-3 lg:row-start-3"
+    className: "bg-white border border-gray-200 rounded-lg p-5"
+  }, React.createElement("div", {
+    className: "font-medium mb-2"
+  }, "Chưa đủ điều trị / hình ảnh ", React.createElement("span", {
+    style: { color: "#b91c1c" }
+  }, "(", thieuList.length, ")")), thieuList.length === 0 ?
+  React.createElement("div", {
+    className: "text-sm text-gray-400"
+  }, "Không có ca nào thiếu.") :
+  React.createElement("div", {
+    className: "divide-y divide-gray-100",
+    style: { maxHeight: "420px", overflowY: "auto" }
+  }, thieuList.map((r, i) =>
+    React.createElement("button", {
+      key: i,
+      onClick: () => openRecord(r),
+      className: "w-full text-left py-1.5 hover:bg-gray-50"
+    }, React.createElement("div", {
+      className: "flex items-center justify-between text-sm gap-2"
+    }, React.createElement("span", {
+      className: "truncate flex items-center"
+    }, React.createElement(DiseaseTags, {
+      benh: r.benh,
+      dongMac: r.dongMac,
+      ai: r.deTaiAi
+    }), React.createElement(LuuYBadge, {
+      noiDung: r.luuY
+    }), r.hoTen || r.maBN), React.createElement("span", {
+      className: "px-2 py-0.5 rounded-full text-xs whitespace-nowrap",
+      style: { background: "#fee2e2", color: "#b91c1c" }
+    }, "thiếu ", r.soMuc, " mục")), React.createElement("div", {
+      className: "text-xs text-gray-400"
+    }, r.loai, " · ", r.maLuuTru, r.ngayKham ? " · " + r.ngayKham : "")))))),
+  /*#__PURE__*/React.createElement("div", {
     className: "bg-white border border-gray-200 rounded-lg p-5 order-5 lg:order-none lg:col-start-2 lg:row-start-1"
   }, /*#__PURE__*/React.createElement("div", {
     className: "font-medium mb-3"
@@ -11128,7 +11291,8 @@ function App() {
   }), /*#__PURE__*/React.createElement(GpbBadge, {
     data: r.record
   }), /*#__PURE__*/React.createElement(StatusBadge, {
-    done: r.daDienDuLieu
+    done: r.daDienDuLieu,
+    data: r.record
   })))))))), view === "formBuilder" && user.can_manage_fields &&
   /*#__PURE__*/
   /*#__PURE__*/
@@ -11278,7 +11442,8 @@ function App() {
   }), /*#__PURE__*/React.createElement(GpbBadge, {
     data: aaCase.benhAnMoi
   }), /*#__PURE__*/React.createElement(StatusBadge, {
-    done: aaCase.daDienDuLieu
+    done: aaCase.daDienDuLieu,
+    data: aaCase.benhAnMoi
   }))), /*#__PURE__*/React.createElement(BangDeTaiAi, {
     patient: patient,
     user: user,
@@ -11449,7 +11614,8 @@ function App() {
   }), /*#__PURE__*/React.createElement(GpbBadge, {
     data: aaCase.benhAnMoi
   }), /*#__PURE__*/React.createElement(StatusBadge, {
-    done: aaCase.daDienDuLieu
+    done: aaCase.daDienDuLieu,
+    data: aaCase.benhAnMoi
   }))), (aaCase.taiKhams || []).map((tk, i) => {
     const s = calcSalt(tk.vung || {}, tk.saltO);
     return /*#__PURE__*/ /*#__PURE__*/React.createElement("button", {
@@ -11474,7 +11640,8 @@ function App() {
     }), /*#__PURE__*/React.createElement(GpbBadge, {
       data: tk
     }), /*#__PURE__*/React.createElement(StatusBadge, {
-      done: tk.daDienDuLieu
+      done: tk.daDienDuLieu,
+      data: tk
     })));
   }), (aaCase.taiKhams || []).length === 0 &&
   /*#__PURE__*/
@@ -11519,7 +11686,8 @@ function App() {
   }), /*#__PURE__*/React.createElement(GpbBadge, {
     data: aaCase.taiKhams[editIdx]
   }), /*#__PURE__*/React.createElement(StatusBadge, {
-    done: aaCase.taiKhams[editIdx]?.daDienDuLieu
+    done: aaCase.taiKhams[editIdx]?.daDienDuLieu,
+    data: aaCase.taiKhams[editIdx]
   }), user.can_delete &&
   /*#__PURE__*/
   /*#__PURE__*/
