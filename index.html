@@ -7,8 +7,8 @@
 <!-- ĐỊA CHỈ MÁY CHỦ (backend). Muốn đổi sang máy chủ khác thì sửa đúng dòng dưới đây.
      Dòng này BẮT BUỘC phải nằm TRƯỚC khối mã ứng dụng ở cuối trang, nếu không phần mềm
      sẽ đi tìm máy chủ ở localhost và báo "Không kết nối được tới backend". -->
-<script>window.AA_API_BASE = "https://pkrt-dltw.onrender.com";</script>
-<!--<script>window.AA_API_BASE = "http://localhost:8000";</script>-->
+<!--<script>window.AA_API_BASE = "https://pkrt-dltw.onrender.com";</script>-->
+<script>window.AA_API_BASE = "http://localhost:8000";</script>
 
 <script>/* react */
 /**
@@ -11087,21 +11087,17 @@ function App() {
       ai: r.deTaiAi
     }), React.createElement(LuuYBadge, {
       noiDung: r.luuY
-    }), r.hoTen || r.maBN), React.createElement("span", {
-      style: { display: "flex", gap: "4px", flexShrink: 0 }
-    }, r.thieuDt && React.createElement("span", {
-      className: "px-2 py-0.5 rounded-full text-xs whitespace-nowrap",
-      style: { background: "#fee2e2", color: "#b91c1c" }
-    }, "Thiếu điều trị"), r.thieuAnh && React.createElement("span", {
-      className: "px-2 py-0.5 rounded-full text-xs whitespace-nowrap",
-      style: { background: "#ffedd5", color: "#c2410c" }
-    }, "Thiếu ảnh"))), React.createElement("div", {
-    // }), r.hoTen || r.maBN), React.createElement("span", {
-    //   className: "px-2 py-0.5 rounded-full text-xs whitespace-nowrap",
-    //   style: { background: "#fee2e2", color: "#b91c1c" }
-    // }, "thiếu ", r.soMuc, " mục")), React.createElement("div", {
-      className: "text-xs text-gray-400"
-    }, r.loai, " · ", r.maLuuTru, r.ngayKham ? " · " + r.ngayKham : "")))))),
+    }), r.hoTen || r.maBN), r.thieuDt && React.createElement("span", {
+      className: "px-2 py-0 rounded-full text-xs whitespace-nowrap",
+      style: { background: "#fee2e2", color: "#b91c1c", flexShrink: 0 }
+    }, "Thiếu điều trị")), React.createElement("div", {
+      className: "flex items-center justify-between text-xs text-gray-400 gap-2"
+    }, React.createElement("span", {
+      className: "truncate"
+    }, r.loai, " · ", r.maLuuTru, r.ngayKham ? " · " + r.ngayKham : ""), r.thieuAnh && React.createElement("span", {
+      className: "px-2 py-0 rounded-full text-xs whitespace-nowrap",
+      style: { background: "#ffedd5", color: "#c2410c", flexShrink: 0 }
+    }, "Thiếu ảnh"))))))),
   /*#__PURE__*/React.createElement("div", {
     className: "bg-white border border-gray-200 rounded-lg p-5 order-5 lg:order-none lg:col-start-2 lg:row-start-1"
   }, /*#__PURE__*/React.createElement("div", {
