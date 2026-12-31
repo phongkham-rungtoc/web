@@ -8,7 +8,7 @@
      Dòng này BẮT BUỘC phải nằm TRƯỚC khối mã ứng dụng ở cuối trang, nếu không phần mềm
      sẽ đi tìm máy chủ ở localhost và báo "Không kết nối được tới backend". -->
 <script>window.AA_API_BASE = "https://pkrt-dltw.onrender.com";</script>
-<!-- <script>window.AA_API_BASE = "http://localhost:8000";</script> -->
+<!--<script>window.AA_API_BASE = "http://localhost:8000";</script>-->
 
 <script>/* react */
 /**
@@ -8425,6 +8425,63 @@ function BangDeTaiAi({
   }, "Xoá khỏi đề tài"));
 }
 
+// ---------- Menu thả xuống cho nhóm nút xuất / tải dữ liệu ----------
+// cacMuc: danh sách {nhan, chay, phu?, khoa?}; chuỗi "-" là đường kẻ ngăn nhóm.
+function MenuXuat({
+  nhan,
+  cacMuc,
+  dangBan
+}) {
+  const [mo, setMo] = useState(false);
+  const goc = React.useRef(null);
+  React.useEffect(() => {
+    if (!mo) return;
+    const dongKhiBamNgoai = e => {
+      if (goc.current && !goc.current.contains(e.target)) setMo(false);
+    };
+    const dongKhiEsc = e => {
+      if (e.key === "Escape") setMo(false);
+    };
+    document.addEventListener("mousedown", dongKhiBamNgoai);
+    document.addEventListener("keydown", dongKhiEsc);
+    return () => {
+      document.removeEventListener("mousedown", dongKhiBamNgoai);
+      document.removeEventListener("keydown", dongKhiEsc);
+    };
+  }, [mo]);
+  return React.createElement("div", {
+    ref: goc,
+    style: { position: "relative" }
+  }, React.createElement("button", {
+    type: "button",
+    disabled: !!dangBan,
+    "aria-haspopup": "menu",
+    "aria-expanded": mo,
+    onClick: () => setMo(!mo),
+    className: "px-4 py-1.5 bg-gray-100 text-sm rounded-md hover:bg-gray-200 disabled:opacity-50"
+  }, nhan, " ▾"), mo && React.createElement("div", {
+    role: "menu",
+    className: "bg-white border border-gray-200 rounded-md",
+    style: { position: "absolute", top: "100%", left: 0, marginTop: "4px", minWidth: "270px", zIndex: 30, padding: "4px 0", boxShadow: "0 8px 24px rgba(0,0,0,0.12)" }
+  }, cacMuc.map((m, i) => m === "-" ? React.createElement("div", {
+    key: i,
+    style: { borderTop: "1px solid #f3f4f6", margin: "4px 0" }
+  }) : React.createElement("button", {
+    key: i,
+    type: "button",
+    role: "menuitem",
+    disabled: !!m.khoa,
+    className: "w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50",
+    onClick: () => {
+      setMo(false);
+      m.chay();
+    }
+  }, m.nhan, m.phu && React.createElement("span", {
+    className: "text-xs text-gray-400",
+    style: { marginLeft: "8px" }
+  }, m.phu)))));
+}
+
 // ---------- Bảng chọn trường để xuất Excel ----------
 // Mỗi mục (tab) là một dòng bấm mở/đóng được; trong mục là các ô tích. Tích ô nào thì file
 // Excel có đúng cột đó. Các ô thuộc "Các lần tái khám" nở thành L1_, L2_... theo số lần khám.
@@ -10605,17 +10662,32 @@ function App() {
   const [moChonTruong, setMoChonTruong] = useState(false);
   const [truongChon, setTruongChon] = useState(["bn.maBN", "bn.hoTen", "bn.gioiTinh", "bn.namSinh", "hs.maLuuTru", "hs.benh"]);
   const [dangXuatChon, setDangXuatChon] = useState(false);
+  const [tienDoXuat, setTienDoXuat] = useState("");
+  const [moiLuotMotDong, setMoiLuotMotDong] = useState(true);   // true: mỗi lượt khám một dòng; false: mỗi bệnh nhân một dòng (L1_, L2_…)
+  const [benhXuat, setBenhXuat] = useState("");   // "" = tự theo bộ lọc / kết quả tìm; hoặc aa, aga, nonscar, sa, ttm
   // Bệnh dùng để dựng cây trường: lấy theo bộ lọc, nếu chưa lọc thì theo bệnh của kết quả đầu.
   const benhChonTruong = React.useMemo(() => {
-    const nhan = searchFilters.benh || (searchResults && searchResults.length ? searchResults[0].benh : "AA");
+    if (benhXuat) return benhXuat;
+    let nhan = searchFilters.benh;
+    if (!nhan && searchResults && searchResults.length) {
+      // chưa lọc bệnh: mặc định chọn bệnh có NHIỀU bệnh nhân nhất trong kết quả tìm
+      const dem = {};
+      searchResults.forEach(r => {
+        const k = kyHieu(r.benh);
+        (dem[k] = dem[k] || new Set()).add(r.maBN);
+      });
+      nhan = Object.keys(dem).sort((a, b) => dem[b].size - dem[a].size)[0];
+    }
+    nhan = nhan || "AA";
     const d = DISEASES.find(x => x.k === kyHieu(nhan));
     return d ? d.key : "aa";
-  }, [searchFilters.benh, searchResults]);
+  }, [benhXuat, searchFilters.benh, searchResults]);
   // Gộp các dòng kết quả (bệnh án mới + từng lần tái khám của cùng 1 ca) về danh sách CA duy nhất.
   const caDeXuat = React.useMemo(() => {
     const da = new Set();
     const ra = [];
     for (const r of searchResults || []) {
+      if (kyHieu(r.benh) !== kyHieu(benhChonTruong)) continue; // chỉ xuất đúng bệnh đang chọn
       const k = r.benh + "|" + r.maBN;
       if (!da.has(k)) {
         da.add(k);
@@ -10626,7 +10698,35 @@ function App() {
       }
     }
     return ra;
+  }, [searchResults, benhChonTruong]);
+  // Mọi ô của cây trường (trừ phiếu khảo sát dạng thô — quá dài, có thể vượt giới hạn 32.767 ký tự của một ô Excel).
+  const tatCaTruong = React.useMemo(() => cayXuat(benhChonTruong).flatMap(([, muc]) => muc.flatMap(([, truong]) => truong.map(t => t[0]))).filter(k => k !== "moi.khaoSat"), [benhChonTruong]);
+  // Số bệnh nhân của từng bệnh trong kết quả tìm — hiện cạnh tên bệnh trong ô chọn.
+  const soCaTheoBenh = React.useMemo(() => {
+    const ra = {};
+    DISEASES.forEach(d => {
+      ra[d.k] = 0;
+    });
+    const da = new Set();
+    for (const r of searchResults || []) {
+      const k = kyHieu(r.benh) + "|" + r.maBN;
+      if (da.has(k)) continue;
+      da.add(k);
+      ra[kyHieu(r.benh)] = (ra[kyHieu(r.benh)] || 0) + 1;
+    }
+    return ra;
   }, [searchResults]);
+  // Nút gộp "Chọn tất cả" / "Bỏ chọn hết": đã chọn đủ mọi ô thì nút thành "Bỏ chọn hết".
+  const daChonHet = tatCaTruong.length > 0 && tatCaTruong.every(k => truongChon.includes(k));
+  // Nhấn Esc để đóng cửa sổ chọn trường (không đóng khi đang xuất).
+  React.useEffect(() => {
+    if (!moChonTruong) return;
+    const dongKhiEsc = e => {
+      if (e.key === "Escape" && !dangXuatChon) setMoChonTruong(false);
+    };
+    document.addEventListener("keydown", dongKhiEsc);
+    return () => document.removeEventListener("keydown", dongKhiEsc);
+  }, [moChonTruong, dangXuatChon]);
   async function xuatChonTruong() {
     if (!caDeXuat.length) {
       window.alert("Chưa có kết quả tra cứu nào để xuất. Bấm Tìm trước đã.");
@@ -10636,30 +10736,94 @@ function App() {
       window.alert("Chưa tích ô nào để xuất.");
       return;
     }
-    setDangXuatChon(true);
+        setDangXuatChon(true);
     try {
-      const res = await api("/export/chon-truong", {
-        method: "POST",
-        body: JSON.stringify({
-          ds: caDeXuat,
-          truong: truongChon
-        })
-      });
+      // Máy chủ chỉ nhận tối đa GIOI_HAN_HO_SO_XUAT bệnh nhân mỗi lần (để khỏi tràn bộ nhớ),
+      // nên chia danh sách thành từng đợt, gọi lần lượt rồi ghép lại thành MỘT file Excel.
+      const lo = [];
+      for (let i = 0; i < caDeXuat.length; i += GIOI_HAN_HO_SO_XUAT) lo.push(caDeXuat.slice(i, i + GIOI_HAN_HO_SO_XUAT));
+      const dongAll = [];
+      let cotCoBan = null, tkMax = 0, daXong = 0;
+      for (const phan of lo) {
+        setTienDoXuat(`Đang xuất ${daXong}/${caDeXuat.length}…`);
+        const res = await api("/export/chon-truong", {
+          method: "POST",
+          body: JSON.stringify({
+            ds: phan,
+            truong: truongChon
+          })
+        });
+        if (!cotCoBan) cotCoBan = res.cot.filter(c => !/^L\d+\./.test(c));
+        tkMax = Math.max(tkMax, res.so_lan_tai_kham_nhieu_nhat || 0);
+        dongAll.push(...res.dong);
+        daXong += phan.length;
+      }
+      const oMoi = truongChon.filter(t => t.startsWith("moi.")).map(t => t.slice(4));
+      const oTk = truongChon.filter(t => t.startsWith("tk.")).map(t => t.slice(3));
       const nhanCot = {};
       cayXuat(benhChonTruong).forEach(([, muc]) => muc.forEach(([, truong]) => truong.forEach(([k, l]) => {
         nhanCot[k] = l;
       })));
-      const dau = res.cot.map(c => {
-        const m = /^L(\d+)\.(.*)$/.exec(c);
-        if (m) return `L${m[1]}_${nhanCot["tk." + m[2]] || m[2]}`;
-        return nhanCot[c] || c;
-      });
-      const dong = res.dong.map(r => res.cot.map(c => r[c] === undefined ? "" : r[c]));
-      await downloadXlsx("Dữ liệu", dau, dong, `de_tai_${res.so_benh_nhan}bn_${todayISO()}.xlsx`);
+      const cat = v => typeof v === "string" && v.length > 32000 ? v.slice(0, 32000) + "…(đã cắt)" : v; // Excel: tối đa 32.767 ký tự/ô
+      const lay = (r, c) => r[c] === undefined ? "" : cat(r[c]);
+      let dau, dong;
+      if (moiLuotMotDong) {
+        // MỖI LƯỢT KHÁM MỘT DÒNG: dòng "Khám mới" rồi lần lượt "Tái khám 1", "Tái khám 2"…
+        // Ô cùng tên ở bệnh án mới và tái khám (VD Ngày khám) dùng chung một cột.
+        const cotDinhDanh = cotCoBan.filter(c => c.startsWith("bn.") || c.startsWith("hs."));
+        const tenO = [...oMoi, ...oTk.filter(k => !oMoi.includes(k))];
+        const coLuot = tenO.length > 0;
+        dau = [...cotDinhDanh.map(c => nhanCot[c] || c), ...(coLuot ? ["Lượt khám"] : []), ...tenO.map(k => nhanCot["moi." + k] || nhanCot["tk." + k] || k)];
+        dong = [];
+        for (const r of dongAll) {
+          const dinhDanh = cotDinhDanh.map(c => lay(r, c));
+          if (!coLuot) {
+            dong.push(dinhDanh);
+            continue;
+          }
+          if (oMoi.length) dong.push([...dinhDanh, "Khám mới", ...tenO.map(k => oMoi.includes(k) ? lay(r, "moi." + k) : "")]);
+          if (oTk.length) for (let i = 1; i <= tkMax; i++) {
+            if (!(`L${i}.${oTk[0]}` in r)) continue; // bệnh nhân này chưa có lần tái khám thứ i
+            dong.push([...dinhDanh, `Tái khám ${i}`, ...tenO.map(k => oTk.includes(k) ? lay(r, `L${i}.${k}`) : "")]);
+          }
+        }
+      } else {
+        // MỖI BỆNH NHÂN MỘT DÒNG: cột "L1_, L2_…" theo số lần tái khám lớn nhất của cả đợt xuất
+        const cot = [...cotCoBan];
+        for (let i = 1; i <= tkMax; i++) oTk.forEach(k => cot.push(`L${i}.${k}`));
+        dau = cot.map(c => {
+          const m = /^L(\d+)\.(.*)$/.exec(c);
+          if (m) return `L${m[1]}_${nhanCot["tk." + m[2]] || m[2]}`;
+          return nhanCot[c] || c;
+        });
+        dong = dongAll.map(r => cot.map(c => lay(r, c)));
+      }
+      await downloadXlsx("Dữ liệu", dau, dong, `de_tai_${kyHieu(benhChonTruong)}_${dongAll.length}bn_${todayISO()}.xlsx`);
+    // setDangXuatChon(true);
+    // try {
+    //   const res = await api("/export/chon-truong", {
+    //     method: "POST",
+    //     body: JSON.stringify({
+    //       ds: caDeXuat,
+    //       truong: truongChon
+    //     })
+    //   });
+    //   const nhanCot = {};
+    //   cayXuat(benhChonTruong).forEach(([, muc]) => muc.forEach(([, truong]) => truong.forEach(([k, l]) => {
+    //     nhanCot[k] = l;
+    //   })));
+    //   const dau = res.cot.map(c => {
+    //     const m = /^L(\d+)\.(.*)$/.exec(c);
+    //     if (m) return `L${m[1]}_${nhanCot["tk." + m[2]] || m[2]}`;
+    //     return nhanCot[c] || c;
+    //   });
+    //   const dong = res.dong.map(r => res.cot.map(c => r[c] === undefined ? "" : r[c]));
+    //   await downloadXlsx("Dữ liệu", dau, dong, `de_tai_${res.so_benh_nhan}bn_${todayISO()}.xlsx`);
     } catch (e) {
       window.alert("Không xuất được: " + (e && e.message ? e.message : e));
     } finally {
       setDangXuatChon(false);
+      setTienDoXuat("");
     }
   }
 
@@ -11241,84 +11405,110 @@ function App() {
   }, /*#__PURE__*/React.createElement("button", {
     className: "px-4 py-1.5 bg-teal-600 text-white text-sm rounded-md hover:bg-teal-700",
     onClick: runSearch
-  }, "Tìm"), user.can_export &&
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("button", {
-    className: "px-4 py-1.5 bg-gray-100 text-sm rounded-md hover:bg-gray-200",
-    onClick: () => chayXuatExcel(exportExcelTomTat)
-  }, "Xuất Excel tóm tắt"), user.can_export &&
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("button", {
-    className: "px-4 py-1.5 bg-gray-100 text-sm rounded-md hover:bg-gray-200",
-    onClick: () => chayXuatExcel(exportExcelDayDuTheoLanKham)
-  }, "Xuất Excel đầy đủ (theo lần khám)"), user.can_export &&
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("button", {
-    className: "px-4 py-1.5 bg-gray-100 text-sm rounded-md hover:bg-gray-200",
-    onClick: () => chayXuatExcel(exportExcelDayDuTheoBenhNhan)
-  }, "Xuất Excel đầy đủ (theo bệnh nhân)"), user.can_export &&
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("button", {
-    disabled: !!dangTaiTep,
-    title: "Tải nguyên database dạng thô: mỗi bảng một file CSV đúng tên cột, kèm lược đồ CREATE TABLE",
-    className: "px-4 py-1.5 bg-gray-100 text-sm rounded-md hover:bg-gray-200 disabled:opacity-50",
-    onClick: taiDuLieuTho
-  }, dangTaiTep === "dữ liệu thô" ? "Đang tải…" : "Tải dữ liệu thô (database)"), user.can_export &&
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("button", {
-    disabled: !!dangTaiTep,
-    title: "Tải ảnh của tất cả bệnh án đang hiện trong kết quả tra cứu",
-    className: "px-4 py-1.5 bg-gray-100 text-sm rounded-md hover:bg-gray-200 disabled:opacity-50",
-    onClick: taiAnhTheoKetQua
-  }, dangTaiTep === "ảnh" ? "Đang tải…" : "Tải ảnh của kết quả tìm"), user.can_export &&
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("button", {
-    title: "Chọn đúng những ô cần lấy rồi xuất ra Excel — mỗi dòng 1 bệnh nhân",
-    className: `px-4 py-1.5 text-sm rounded-md ${moChonTruong ? "bg-teal-600 text-white hover:bg-teal-700" : "bg-gray-100 hover:bg-gray-200"}`,
-    onClick: () => setMoChonTruong(!moChonTruong)
-  }, "Xuất Excel chọn trường…"), user.can_export &&
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("span", {
-    className: "text-xs text-gray-400"
-  }, searchFilters.benh ? `Chỉ xuất bệnh ${searchFilters.benh}` : "Xuất tất cả các bệnh"), user.can_export && moChonTruong &&
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("div", {
-    className: "mt-3 border border-teal-200 bg-teal-50/40 rounded-lg p-3"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex flex-wrap items-center justify-between gap-2 mb-2"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "text-sm font-medium text-gray-700"
-  }, "Chọn trường cần xuất"), /*#__PURE__*/React.createElement("div", {
-    className: "text-xs text-gray-500"
-  }, "Cây trường theo phiếu bệnh ", /*#__PURE__*/React.createElement("b", null, kyHieu(benhChonTruong)), " · ", caDeXuat.length, " bệnh nhân trong kết quả tìm")), caDeXuat.length > GIOI_HAN_HO_SO_XUAT &&
-  /*#__PURE__*/
-  /*#__PURE__*/
-  React.createElement("div", {
-    className: "text-xs bg-amber-50 text-amber-700 rounded-md px-3 py-2 mb-2"
-  }, "Đang có ", caDeXuat.length, " bệnh nhân, vượt mức ", GIOI_HAN_HO_SO_XUAT, " hồ sơ cho một lần xuất. Hãy thu hẹp khoảng ngày (hoặc lọc theo bệnh) rồi xuất thành nhiều đợt."), /*#__PURE__*/React.createElement(BangChonTruong, {
+}, "Tìm"), user.can_export && /*#__PURE__*/React.createElement(MenuXuat, {
+    nhan: "Xuất Excel",
+    cacMuc: [{
+      nhan: "Tóm tắt",
+      phu: "nhanh",
+      chay: () => chayXuatExcel(exportExcelTomTat)
+    }, {
+      nhan: "Đầy đủ",
+      phu: "mỗi lượt khám một dòng",
+      chay: () => chayXuatExcel(exportExcelDayDuTheoLanKham)
+    }, "-", {
+      nhan: "Chọn trường cần xuất…",
+      chay: () => {
+        setMoChonTruong(true);
+        // chưa tìm thì tự tìm luôn (theo bộ lọc đang đặt), người dùng không phải bấm Tìm trước
+        if (!searchResults) runSearch().catch(e => window.alert("Không tìm được: " + (e && e.message ? e.message : e)));
+      }
+    }]
+  }), user.can_export && /*#__PURE__*/React.createElement(MenuXuat, {
+    nhan: dangTaiTep ? "Đang tải…" : "Khác",
+    dangBan: !!dangTaiTep,
+    cacMuc: [{
+      nhan: "Ảnh của kết quả tìm",
+      chay: taiAnhTheoKetQua
+    }, "-", {
+      nhan: "Dữ liệu thô (database)",
+      phu: "toàn hệ thống",
+      chay: taiDuLieuTho
+    }]
+  }), user.can_export && moChonTruong && React.createElement("div", {
+    style: { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 60, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" },
+    onMouseDown: e => {
+      if (e.target === e.currentTarget && !dangXuatChon) setMoChonTruong(false);
+    }
+  }, React.createElement("div", {
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-label": "Xuất Excel chọn trường",
+    className: "bg-white rounded-lg",
+    style: { width: "min(920px, 100%)", maxHeight: "90vh", display: "flex", flexDirection: "column", boxShadow: "0 20px 50px rgba(0,0,0,0.25)" }
+  }, React.createElement("div", {
+    className: "flex items-center justify-between px-4 py-3",
+    style: { borderBottom: "1px solid #e5e7eb" }
+  }, React.createElement("div", {
+    className: "font-medium"
+  }, "Xuất Excel — chọn trường cần xuất"), React.createElement("button", {
+    type: "button",
+    "aria-label": "Đóng",
+    disabled: dangXuatChon,
+    onClick: () => setMoChonTruong(false),
+    className: "px-2 py-1 text-gray-500 hover:bg-gray-100 rounded-md disabled:opacity-50"
+  }, "✕")), React.createElement("div", {
+    className: "px-4 py-2 text-sm",
+    style: { borderBottom: "1px solid #f3f4f6" }
+  }, React.createElement("label", {
+    className: "mr-1"
+  }, "Loại bệnh: "), React.createElement("select", {
+    value: benhChonTruong,
+    disabled: dangXuatChon,
+    className: "border border-gray-300 rounded px-1 py-0.5 mr-3 bg-white",
+    onChange: e => {
+      setBenhXuat(e.target.value);
+      setTruongChon(["bn.maBN", "bn.hoTen", "bn.gioiTinh", "bn.namSinh", "hs.maLuuTru", "hs.benh"]);
+    }
+  }, DISEASES.map(d => React.createElement("option", {
+    key: d.key,
+    value: d.key,
+    disabled: soCaTheoBenh[d.k] === 0 && d.key !== benhChonTruong
+  }, d.k, " (", soCaTheoBenh[d.k] || 0, ")"))), !searchResults ? React.createElement("span", {
+    className: "text-gray-500"
+  }, "Đang tìm…") : caDeXuat.length === 0 ? React.createElement("span", {
+    className: "text-gray-500"
+  }, "Không có bệnh nhân ", kyHieu(benhChonTruong), " trong kết quả tìm.") : React.createElement("span", null, " Tìm được ", React.createElement("b", null, caDeXuat.length), " bệnh nhân ", kyHieu(benhChonTruong), " (tất cả các bệnh: ", new Set(searchResults.map(r => r.maBN)).size, " bệnh nhân)."), caDeXuat.length > GIOI_HAN_HO_SO_XUAT && React.createElement("div", {
+    className: "text-xs bg-amber-50 text-amber-700 rounded-md px-3 py-2 mt-2"
+  }, "Sẽ xuất thành ", Math.ceil(caDeXuat.length / GIOI_HAN_HO_SO_XUAT), " đợt (mỗi đợt ", GIOI_HAN_HO_SO_XUAT, " bệnh nhân) rồi ghép vào một file Excel. Có thể mất vài phút, đừng đóng trang.")), React.createElement("div", {
+    className: "px-4 py-3",
+    style: { overflowY: "auto", flex: 1 }
+  }, React.createElement(BangChonTruong, {
     benhKey: benhChonTruong,
     chon: truongChon,
     setChon: setTruongChon
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "flex flex-wrap items-center gap-2 mt-3"
-  }, /*#__PURE__*/React.createElement("button", {
-    disabled: dangXuatChon || !truongChon.length || caDeXuat.length > GIOI_HAN_HO_SO_XUAT,
+  })), React.createElement("div", {
+    className: "flex flex-wrap items-center gap-2 px-4 py-3",
+    style: { borderTop: "1px solid #e5e7eb" }
+  }, React.createElement("button", {
+    type: "button",
+    disabled: dangXuatChon,
+    onClick: () => setTruongChon(daChonHet ? [] : tatCaTruong),
+    className: "px-3 py-1.5 bg-gray-100 text-sm rounded-md hover:bg-gray-200 disabled:opacity-50"
+  }, daChonHet ? "Bỏ chọn hết" : "Chọn tất cả"), React.createElement("span", {
+    className: "text-xs text-gray-500"
+  }, "Đã chọn ", React.createElement("b", null, truongChon.length), " ô"), React.createElement("div", {
+    style: { marginLeft: "auto", display: "flex", gap: "8px" }
+  }, React.createElement("button", {
+    type: "button",
+    disabled: dangXuatChon,
+    onClick: () => setMoChonTruong(false),
+    className: "px-3 py-1.5 bg-gray-100 text-sm rounded-md hover:bg-gray-200 disabled:opacity-50"
+  }, "Đóng"), React.createElement("button", {
+    type: "button",
+    disabled: dangXuatChon || !truongChon.length || !caDeXuat.length,
     onClick: xuatChonTruong,
     className: "px-4 py-1.5 bg-teal-600 text-white text-sm rounded-md hover:bg-teal-700 disabled:opacity-50"
-  }, dangXuatChon ? "Đang xuất…" : "Xuất Excel"), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setTruongChon([]),
-    className: "px-3 py-1.5 bg-gray-100 text-sm rounded-md hover:bg-gray-200"
-  }, "Bỏ chọn hết"), /*#__PURE__*/React.createElement("span", {
-    className: "text-xs text-gray-500"
-  }, "Đã chọn ", /*#__PURE__*/React.createElement("b", null, truongChon.length), " ô")))), searchResults &&
+  }, dangXuatChon ? tienDoXuat || "Đang xuất…" : `Xuất Excel (${caDeXuat.length} bệnh nhân)`)))))), searchResults &&
   /*#__PURE__*/
   /*#__PURE__*/
   React.createElement("div", {
