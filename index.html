@@ -10961,8 +10961,24 @@ function App() {
     await downloadXlsx("Thiếu điều trị, hình ảnh", dau, dong, `chua_du_dieu_tri_hinh_anh_${todayISO()}.xlsx`);
   }
 
+  // Lấy dữ liệu thô theo từng LÔ nhỏ (mỗi bệnh, 200 hồ sơ/lần, bỏ danh sách ảnh) thay vì một yêu cầu khổng lồ:
+  // máy chủ không phải nạp cả bảng vào RAM và không phải ký link S3 cho những ảnh mà file Excel không dùng.
+  async function layDuLieuRaw() {
+    const SO_LO_RAW = 200;
+    const nhan = searchFilters.benh ? [searchFilters.benh] : ["AA", "AGA", "TE", "SA", "TTM"];
+    const tatCa = [];
+    for (const b of nhan) {
+      for (let bd = 0; ; bd += SO_LO_RAW) {
+        const lo = await api(`/export/raw?benh=${b}&bo_anh=true&bat_dau=${bd}&so_luong=${SO_LO_RAW}`);
+        for (const x of lo) tatCa.push(x);
+        if (lo.length !== SO_LO_RAW) break; // ít hơn 1 lô = hết; nhiều hơn = máy chủ cũ bỏ qua so_luong và đã trả hết
+      }
+    }
+    return tatCa;
+  }
+
   async function exportExcelTomTat() {
-    const groups = await api(`/export/raw${searchFilters.benh ? `?benh=${searchFilters.benh}` : ""}`);
+    const groups = await layDuLieuRaw();
     const headers = ["benh", "maLuuTru", "maBN", "hoTen", "gioiTinh", "namSinh", "ngaySinh", "danToc", "diaChi", "sdt", "lanKham", "ngay", "saltScore", "mucDoNang", "dieuTri"];
     const rows = [];
     for (const {
@@ -10984,7 +11000,7 @@ function App() {
 
   // Bản đầy đủ theo LẦN KHÁM: mỗi dòng 1 lần khám, cột đặt tên theo quy ước mục_trường
   async function exportExcelDayDuTheoLanKham() {
-    const groups = await api(`/export/raw${searchFilters.benh ? `?benh=${searchFilters.benh}` : ""}`);
+    const groups = await layDuLieuRaw();
     const baseCols = ["benh", "maLuuTru", "maBN", "hoTen", "gioiTinh", "namSinh", "ngaySinh", "danToc", "diaChi", "sdt", "lanKham", "ngay"];
     const records = [];
     for (const {
@@ -11014,7 +11030,7 @@ function App() {
 
   // Bản đầy đủ theo BỆNH NHÂN (wide): mỗi dòng 1 bệnh nhân, cột T0_/T1_/T2_... theo từng lần khám
   async function exportExcelDayDuTheoBenhNhan() {
-    const groups = await api(`/export/raw${searchFilters.benh ? `?benh=${searchFilters.benh}` : ""}`);
+    const groups = await layDuLieuRaw();
     const perPatient = [];
     let maxVisits = 0;
     for (const {
@@ -11509,7 +11525,7 @@ function App() {
     className: "text-gray-500"
   }, "Đang tìm…") : caDeXuat.length === 0 ? React.createElement("span", {
     className: "text-gray-500"
-  }, "Không có bệnh nhân ", kyHieu(benhChonTruong), " trong kết quả tìm.") : React.createElement("span", null, "Tìm được ", React.createElement("b", null, soLuotDeXuat), " lượt khám ", kyHieu(benhChonTruong), " (", caDeXuat.length, " bệnh nhân)."), caDeXuat.length > GIOI_HAN_HO_SO_XUAT && React.createElement("div", {
+  }, "Không có bệnh nhân ", kyHieu(benhChonTruong), " trong kết quả tìm.") : React.createElement("span", null, " Tìm được ", React.createElement("b", null, soLuotDeXuat), " lượt khám ", kyHieu(benhChonTruong), " (", caDeXuat.length, " bệnh nhân)."), caDeXuat.length > GIOI_HAN_HO_SO_XUAT && React.createElement("div", {
     className: "text-xs bg-amber-50 text-amber-700 rounded-md px-3 py-2 mt-2"
   }, "Sẽ xuất thành ", Math.ceil(caDeXuat.length / GIOI_HAN_HO_SO_XUAT), " đợt (mỗi đợt ", GIOI_HAN_HO_SO_XUAT, " bệnh nhân) rồi ghép vào một file Excel. Có thể mất vài phút, đừng đóng trang.")), React.createElement("div", {
     className: "px-4 py-3",
