@@ -9806,6 +9806,30 @@ function App() {
   const [today, setToday] = useState([]);
   const [gpbWaitlist, setGpbWaitlist] = useState([]);
   const [thieuList, setThieuList] = useState([]);
+  // Phân trang bảng "Chưa đủ điều trị / hình ảnh": mỗi trang SO_DONG_TRANG_THIEU dòng.
+  const SO_DONG_TRANG_THIEU = 50;
+  const [trangThieu, setTrangThieu] = useState(0);
+  const tongTrangThieu = Math.max(1, Math.ceil(thieuList.length / SO_DONG_TRANG_THIEU));
+  const trangThieuHT = Math.min(trangThieu, tongTrangThieu - 1); // danh sách ngắn lại thì tự lùi về trang cuối
+  const thieuTrangNay = thieuList.slice(trangThieuHT * SO_DONG_TRANG_THIEU, (trangThieuHT + 1) * SO_DONG_TRANG_THIEU);
+  const thanhTrangThieu = thieuList.length > SO_DONG_TRANG_THIEU && React.createElement("div", {
+    className: "flex items-center justify-between text-xs text-gray-500 mb-2",
+    style: { gap: "6px" }
+  }, React.createElement("button", {
+    type: "button",
+    disabled: trangThieuHT === 0,
+    onClick: () => setTrangThieu(trangThieuHT - 1),
+    className: "px-2 py-1 bg-gray-100 rounded-md hover:bg-gray-200 disabled:opacity-40"
+  }, "‹ Trước"), React.createElement("select", {
+    value: trangThieuHT,
+    onChange: e => setTrangThieu(Number(e.target.value)),
+    className: "border border-gray-300 rounded-md px-2 py-1 text-xs"
+  }, Array.from({ length: tongTrangThieu }, (_, i) => React.createElement("option", { key: i, value: i }, "Trang ", i + 1, " / ", tongTrangThieu))), React.createElement("button", {
+    type: "button",
+    disabled: trangThieuHT >= tongTrangThieu - 1,
+    onClick: () => setTrangThieu(trangThieuHT + 1),
+    className: "px-2 py-1 bg-gray-100 rounded-md hover:bg-gray-200 disabled:opacity-40"
+  }, "Sau ›"));
   const [searchFilters, setSearchFilters] = useState({
     tenBN: "",
     tuNgay: "",
@@ -10666,27 +10690,50 @@ function App() {
   const [moiLuotMotDong, setMoiLuotMotDong] = useState(true);   // true: mỗi lượt khám một dòng; false: mỗi bệnh nhân một dòng (L1_, L2_…)
   const [benhXuat, setBenhXuat] = useState("");   // "" = tự theo bộ lọc / kết quả tìm; hoặc aa, aga, nonscar, sa, ttm
   // Bệnh dùng để dựng cây trường: lấy theo bộ lọc, nếu chưa lọc thì theo bệnh của kết quả đầu.
+  // Bệnh đang chọn trong pop-up: do người dùng chọn; mặc định theo bộ lọc ngoài, nếu ngoài chưa lọc thì AA.
   const benhChonTruong = React.useMemo(() => {
     if (benhXuat) return benhXuat;
-    let nhan = searchFilters.benh;
-    if (!nhan && searchResults && searchResults.length) {
-      // chưa lọc bệnh: mặc định chọn bệnh có NHIỀU bệnh nhân nhất trong kết quả tìm
-      const dem = {};
-      searchResults.forEach(r => {
-        const k = kyHieu(r.benh);
-        (dem[k] = dem[k] || new Set()).add(r.maBN);
-      });
-      nhan = Object.keys(dem).sort((a, b) => dem[b].size - dem[a].size)[0];
-    }
-    nhan = nhan || "AA";
-    const d = DISEASES.find(x => x.k === kyHieu(nhan));
+    const d = DISEASES.find(x => x.k === kyHieu(searchFilters.benh || "AA"));
     return d ? d.key : "aa";
-  }, [benhXuat, searchFilters.benh, searchResults]);
+  }, [benhXuat, searchFilters.benh]);
+  // Kết quả tìm RIÊNG của pop-up: dùng các bộ lọc ngoài (tên, ngày, điều trị…) nhưng KHÔNG dùng bộ lọc loại bệnh,
+  // nên đổi bệnh ở bảng ngoài không làm pop-up đổi theo. null = đang tìm.
+  const [ketQuaPopup, setKetQuaPopup] = useState(null);
+  const lanTimPopup = React.useRef(0);
+  async function timChoPopup(benhKey) {
+    const idLan = ++lanTimPopup.current;
+    setKetQuaPopup(null);
+    const d = DISEASES.find(x => x.key === benhKey);
+    const f = searchFilters;
+    const params = new URLSearchParams();
+    if (f.tenBN) params.set("ten_bn", f.tenBN);
+    if (f.tuNgay) params.set("tu_ngay", f.tuNgay);
+    if (f.denNgay) params.set("den_ngay", f.denNgay);
+    if (d) params.set("benh", d.k);
+    if (f.dieuTriChua) params.set("dieu_tri_chua", f.dieuTriChua);
+    if (f.xetNghiemCo) params.set("xet_nghiem_co", f.xetNghiemCo);
+    if (f.chiChuaDien) params.set("chi_chua_dien", "true");
+    if (f.deTaiAi) params.set("de_tai_ai", "true");
+    if (f.soLuotTaiKhamItNhat) params.set("so_luot_tai_kham_it_nhat", f.soLuotTaiKhamItNhat);
+    try {
+      const res = await api(`/cases/search?${params.toString()}`);
+      if (idLan !== lanTimPopup.current) return; // đã đổi bệnh trong lúc chờ -> bỏ kết quả cũ
+      setKetQuaPopup(res.ket_qua.map(r => ({ benh: r.benh, maBN: r.ma_bn })));
+    } catch (e) {
+      if (idLan !== lanTimPopup.current) return;
+      setKetQuaPopup([]);
+      window.alert("Không tìm được: " + (e && e.message ? e.message : e));
+    }
+  }
+  // Mở pop-up hoặc đổi bệnh trong pop-up -> tự tìm lại cho đúng bệnh đó.
+  React.useEffect(() => {
+    if (moChonTruong) timChoPopup(benhChonTruong);
+  }, [moChonTruong, benhChonTruong]);
   // Gộp các dòng kết quả (bệnh án mới + từng lần tái khám của cùng 1 ca) về danh sách CA duy nhất.
   const caDeXuat = React.useMemo(() => {
     const da = new Set();
     const ra = [];
-    for (const r of searchResults || []) {
+    for (const r of ketQuaPopup || []) {
       if (kyHieu(r.benh) !== kyHieu(benhChonTruong)) continue; // chỉ xuất đúng bệnh đang chọn
       const k = r.benh + "|" + r.maBN;
       if (!da.has(k)) {
@@ -10698,24 +10745,11 @@ function App() {
       }
     }
     return ra;
-  }, [searchResults, benhChonTruong]);
+  }, [ketQuaPopup, benhChonTruong]);
   // Mọi ô của cây trường (trừ phiếu khảo sát dạng thô — quá dài, có thể vượt giới hạn 32.767 ký tự của một ô Excel).
   const tatCaTruong = React.useMemo(() => cayXuat(benhChonTruong).flatMap(([, muc]) => muc.flatMap(([, truong]) => truong.map(t => t[0]))).filter(k => k !== "moi.khaoSat"), [benhChonTruong]);
-  // Số bệnh nhân của từng bệnh trong kết quả tìm — hiện cạnh tên bệnh trong ô chọn.
-  const soCaTheoBenh = React.useMemo(() => {
-    const ra = {};
-    DISEASES.forEach(d => {
-      ra[d.k] = 0;
-    });
-    const da = new Set();
-    for (const r of searchResults || []) {
-      const k = kyHieu(r.benh) + "|" + r.maBN;
-      if (da.has(k)) continue;
-      da.add(k);
-      ra[kyHieu(r.benh)] = (ra[kyHieu(r.benh)] || 0) + 1;
-    }
-    return ra;
-  }, [searchResults]);
+  // Số LƯỢT KHÁM (dòng kết quả) của bệnh đang chọn trong pop-up.
+  const soLuotDeXuat = ketQuaPopup ? ketQuaPopup.length : 0;
   // Nút gộp "Chọn tất cả" / "Bỏ chọn hết": đã chọn đủ mọi ô thì nút thành "Bỏ chọn hết".
   const daChonHet = tatCaTruong.length > 0 && tatCaTruong.every(k => truongChon.includes(k));
   // Nhấn Esc để đóng cửa sổ chọn trường (không đóng khi đang xuất).
@@ -10798,7 +10832,8 @@ function App() {
         });
         dong = dongAll.map(r => cot.map(c => lay(r, c)));
       }
-      await downloadXlsx("Dữ liệu", dau, dong, `de_tai_${kyHieu(benhChonTruong)}_${dongAll.length}bn_${todayISO()}.xlsx`);
+      const tenFile = `de_tai_${kyHieu(benhChonTruong)}_${dongAll.length}bn_${todayISO()}`;
+      await downloadXlsx("Dữ liệu", dau, dong, tenFile + ".xlsx");
     // setDangXuatChon(true);
     // try {
     //   const res = await api("/export/chon-truong", {
@@ -11224,7 +11259,7 @@ function App() {
   }, "(", thieuList.length, ")")), user.can_export && thieuList.length > 0 && React.createElement("button", {
     className: "text-xs px-2.5 py-1 bg-gray-100 rounded-md hover:bg-gray-200 text-gray-600 whitespace-nowrap",
     onClick: () => chayXuatExcel(exportExcelThieu)
-  }, "Xuất Excel")), thieuList.length === 0 ?
+  }, "Xuất Excel")), thanhTrangThieu, thieuList.length === 0 ?
   // }, React.createElement("div", {
   //   className: "font-medium mb-2"
   // }, "Chưa đủ điều trị / hình ảnh ", React.createElement("span", {
@@ -11236,9 +11271,9 @@ function App() {
   React.createElement("div", {
     className: "divide-y divide-gray-100",
     style: { maxHeight: "420px", overflowY: "auto" }
-  }, thieuList.map((r, i) =>
+  }, thieuTrangNay.map((r, i) =>
     React.createElement("button", {
-      key: i,
+      key: trangThieuHT * SO_DONG_TRANG_THIEU + i,
       onClick: () => openRecord(r),
       className: "w-full text-left py-1.5 hover:bg-gray-50"
     }, React.createElement("div", {
@@ -11418,9 +11453,7 @@ function App() {
     }, "-", {
       nhan: "Chọn trường cần xuất…",
       chay: () => {
-        setMoChonTruong(true);
-        // chưa tìm thì tự tìm luôn (theo bộ lọc đang đặt), người dùng không phải bấm Tìm trước
-        if (!searchResults) runSearch().catch(e => window.alert("Không tìm được: " + (e && e.message ? e.message : e)));
+        setMoChonTruong(true); // pop-up tự tìm riêng khi mở (xem useEffect timChoPopup)
       }
     }]
   }), user.can_export && /*#__PURE__*/React.createElement(MenuXuat, {
@@ -11471,13 +11504,12 @@ function App() {
     }
   }, DISEASES.map(d => React.createElement("option", {
     key: d.key,
-    value: d.key,
-    disabled: soCaTheoBenh[d.k] === 0 && d.key !== benhChonTruong
-  }, d.k, " (", soCaTheoBenh[d.k] || 0, ")"))), !searchResults ? React.createElement("span", {
+    value: d.key
+  }, d.k))), !ketQuaPopup ? React.createElement("span", {
     className: "text-gray-500"
   }, "Đang tìm…") : caDeXuat.length === 0 ? React.createElement("span", {
     className: "text-gray-500"
-  }, "Không có bệnh nhân ", kyHieu(benhChonTruong), " trong kết quả tìm.") : React.createElement("span", null, " Tìm được ", React.createElement("b", null, caDeXuat.length), " bệnh nhân ", kyHieu(benhChonTruong), " (tất cả các bệnh: ", new Set(searchResults.map(r => r.maBN)).size, " bệnh nhân)."), caDeXuat.length > GIOI_HAN_HO_SO_XUAT && React.createElement("div", {
+  }, "Không có bệnh nhân ", kyHieu(benhChonTruong), " trong kết quả tìm.") : React.createElement("span", null, "Tìm được ", React.createElement("b", null, soLuotDeXuat), " lượt khám ", kyHieu(benhChonTruong), " (", caDeXuat.length, " bệnh nhân)."), caDeXuat.length > GIOI_HAN_HO_SO_XUAT && React.createElement("div", {
     className: "text-xs bg-amber-50 text-amber-700 rounded-md px-3 py-2 mt-2"
   }, "Sẽ xuất thành ", Math.ceil(caDeXuat.length / GIOI_HAN_HO_SO_XUAT), " đợt (mỗi đợt ", GIOI_HAN_HO_SO_XUAT, " bệnh nhân) rồi ghép vào một file Excel. Có thể mất vài phút, đừng đóng trang.")), React.createElement("div", {
     className: "px-4 py-3",
@@ -11506,9 +11538,9 @@ function App() {
   }, "Đóng"), React.createElement("button", {
     type: "button",
     disabled: dangXuatChon || !truongChon.length || !caDeXuat.length,
-    onClick: xuatChonTruong,
+    onClick: () => xuatChonTruong(),
     className: "px-4 py-1.5 bg-teal-600 text-white text-sm rounded-md hover:bg-teal-700 disabled:opacity-50"
-  }, dangXuatChon ? tienDoXuat || "Đang xuất…" : `Xuất Excel (${caDeXuat.length} bệnh nhân)`)))))), searchResults &&
+  }, dangXuatChon ? tienDoXuat || "Đang xuất…" : `Xuất Excel (${soLuotDeXuat} lượt khám)`)))))), searchResults &&
   /*#__PURE__*/
   /*#__PURE__*/
   React.createElement("div", {
